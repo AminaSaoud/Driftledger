@@ -1,0 +1,11 @@
+venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+data_raw/
+runs/
+blockchain/node_modules/
+blockchain/artifacts/
+blockchain/cache/
+.env
+.vscode/
