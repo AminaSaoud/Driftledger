@@ -1,0 +1,6 @@
+drift:
+  enabled: true
+detection:
+  enabled: true
+strategy:
+  on_drift: keep
