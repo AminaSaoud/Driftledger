@@ -1,0 +1,68 @@
+# ============ GÉNÉRAL ============
+experiment_name: driftledger
+seed: 0
+output_dir: runs
+
+# ============ DONNÉES ============
+data:
+  path: data_raw/cardio_train.csv
+  separator: ";"
+  target: cardio
+  test_size: 0.2            # jeu de test global jamais vu par les clients
+  local_val_size: 0.2       # validation locale de chaque client
+  n_clients: 4
+  partition: dirichlet      # iid ou dirichlet
+  dirichlet_alpha: 0.5      # petit = très non-IID
+  max_rows: null            # null = tout le dataset
+
+# ============ MODÈLE ============
+model:
+  hidden_sizes: [64, 32]
+  lr: 0.001
+  batch_size: 64
+
+# ============ FEDERATED LEARNING ============
+fl:
+  n_rounds: 30
+  local_epochs: 2
+  fraction_fit: 1.0         # tous les clients participent à chaque round
+
+# ============ DRIFT (injection) ============
+drift:
+  enabled: false
+  round: 10                 # round où le drift commence
+  clients: [0, 1]           # clients affectés
+  type: label_flip          # label_flip | feature_shift | noise
+  speed: sudden             # sudden | gradual
+  gradual_duration: 10      # rounds pour atteindre 100 % si gradual
+  intensity: 0.3            # label_flip : part des étiquettes inversées
+  shift_magnitude: 1.0      # feature_shift : décalage en écarts-types
+  noise_std: 0.5            # noise : écart-type du bruit
+
+# ============ DÉTECTION ============
+detection:
+  enabled: false
+  method: adwin             # adwin | page_hinkley | threshold
+  adwin_delta: 0.002
+  ph_min_instances: 30
+  ph_delta: 0.005
+  ph_threshold: 50
+  threshold_drop: 0.10      # chute d'accuracy déclenchant l'alerte
+  threshold_window: 3       # rounds pour la moyenne mobile
+
+# ============ STRATÉGIE SERVEUR ============
+strategy:
+  on_drift: keep            # keep | exclude | downweight
+  downweight_factor: 0.2
+
+# ============ BLOCKCHAIN ============
+blockchain:
+  enabled: false
+  rpc_url: http://127.0.0.1:8545
+  contract_info: blockchain/deployed.json   # adresse + ABI écrits par deploy.js
+  client_salt: driftledger-salt
+
+# ============ IPFS (optionnel) ============
+ipfs:
+  enabled: false
+  api_url: http://127.0.0.1:5001
