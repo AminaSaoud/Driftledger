@@ -10,6 +10,8 @@ from src.data.stream import build_stream_slice
 from src.models.mlp import MLP
 from src.models.training import evaluate, get_weights, set_weights, train_local
 
+from src.drift.detectors import load_detector, save_detector
+
 _CACHE = {}   # chaque processus Ray charge les données une seule fois
 
 
@@ -109,6 +111,13 @@ class FLClient(NumPyClient):
         # 1) évaluation AVANT entraînement (le signal lu par le détecteur)
         before = evaluate(self.model, X_val, y_val)
 
+        # détection : le détecteur lit le flux d'erreurs 0/1 de ce round
+        det = {"detected": False, "raw_alarms": 0, "estimation": 0.0, "width": 0}
+        if self.cfg.detection.enabled:
+            detector = load_detector(self.cfg, self.cid)
+            det = detector.update_round(before["errors"], rnd)
+            save_detector(self.cfg, self.cid, detector)
+
         # 2) entraînement local sur la tranche du round (ou tout le jeu si flux off)
         loss = train_local(
             self.model, X_train, y_train,
@@ -129,6 +138,10 @@ class FLClient(NumPyClient):
             "train_loss": float(loss),
             "drift_active": int(alpha > 0),
             "drift_alpha": float(alpha),
+            "drift_detected": int(det["detected"]),
+            "detector_raw_alarms": int(det["raw_alarms"]),
+            "detector_estimation": float(det["estimation"]),
+            "detector_width": int(det["width"]),
             **stream_meta,
         }
         # num_examples = taille de la tranche (et non la taille locale totale) :

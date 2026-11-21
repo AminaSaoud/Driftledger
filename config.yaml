@@ -62,6 +62,7 @@ detection:
   ph_threshold: 50
   threshold_drop: 0.10      # chute d'accuracy déclenchant l'alerte
   threshold_window: 3       # rounds pour la moyenne mobile
+  warmup_rounds: 3          # alertes ignorées pendant les premiers rounds
 
 # ============ STRATÉGIE SERVEUR ============
 strategy:
