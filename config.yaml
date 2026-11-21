@@ -15,6 +15,16 @@ data:
   dirichlet_alpha: 0.5      # petit = très non-IID
   max_rows: null            # null = tout le dataset
 
+  # Répartition des données d'un client entre les rounds par tranches
+  # mélangées. Ce n'est PAS un flux temporel : aucun ordre chronologique.
+  # Désactivé par défaut ; activer seulement après calibration.
+  stream:
+    enabled: true
+    chunk_size: 500         # explicite ; null = auto (non validé par la calibration)
+    min_chunk_size: 128     # utilisé seulement si chunk_size: null
+    order: shuffled         # shuffled | sequential
+    reshuffle_each_pass: true
+
 # ============ MODÈLE ============
 model:
   hidden_sizes: [64, 32]
@@ -35,9 +45,12 @@ drift:
   type: label_flip          # label_flip | feature_shift | noise
   speed: sudden             # sudden | gradual
   gradual_duration: 10      # rounds pour atteindre 100 % si gradual
-  intensity: 0.3            # label_flip : part des étiquettes inversées
-  shift_magnitude: 1.0      # feature_shift : décalage en écarts-types
-  noise_std: 0.5            # noise : écart-type du bruit
+  intensity: 1.0            # part maximale des échantillons touchés (0 à 1)
+  flip_feature: ap_hi       # label_flip : variable qui définit le sous-groupe
+  flip_threshold: 0.0       # valeur normalisée (0 = la moyenne)
+  features: [ap_hi, weight, bmi]   # feature_shift et noise
+  shift_magnitude: 1.0      # en écarts-types (données déjà normalisées)
+  noise_std: 0.5
 
 # ============ DÉTECTION ============
 detection:

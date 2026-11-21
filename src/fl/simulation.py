@@ -21,7 +21,10 @@ def run_experiment(cfg, scenario_name: str):
     d_in = data["X_train"].shape[1]
 
     def server_fn(context):
-        strategy = LoggedFedAvg(cfg, logger, (data["X_test"], data["y_test"]), d_in)
+        strategy = LoggedFedAvg(
+            cfg, logger, (data["X_test"], data["y_test"]), d_in,
+            data["feature_names"],
+        )
         return ServerAppComponents(
             strategy=strategy, config=ServerConfig(num_rounds=cfg.fl.n_rounds)
         )
