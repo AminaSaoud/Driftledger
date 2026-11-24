@@ -1,4 +1,4 @@
 drift:
   enabled: false
 detection:
-  enabled: false
+  enabled: true

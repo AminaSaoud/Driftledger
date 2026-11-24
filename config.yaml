@@ -11,7 +11,7 @@ data:
   test_size: 0.2            # jeu de test global jamais vu par les clients
   local_val_size: 0.2       # validation locale de chaque client
   n_clients: 4
-  partition: dirichlet      # iid ou dirichlet
+  partition: iid      # iid ou dirichlet
   dirichlet_alpha: 0.5      # petit = très non-IID
   max_rows: null            # null = tout le dataset
 
@@ -62,7 +62,7 @@ detection:
   ph_threshold: 50
   threshold_drop: 0.10      # chute d'accuracy déclenchant l'alerte
   threshold_window: 3       # rounds pour la moyenne mobile
-  warmup_rounds: 3          # alertes ignorées pendant les premiers rounds
+  warmup_rounds: 5          # alertes ignorées pendant les premiers rounds
 
 # ============ STRATÉGIE SERVEUR ============
 strategy:
