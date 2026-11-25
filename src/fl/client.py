@@ -10,6 +10,9 @@ from src.data.stream import build_stream_slice
 from src.models.mlp import MLP
 from src.models.training import evaluate, get_weights, set_weights, train_local
 
+from src.drift.detectors import load_detector, save_detector
+from src.chain.hashing import client_pseudonym, hash_weights
+from src.chain.identity import client_digest, load_client_key, sign_digest
 _CACHE = {}   # chaque processus Ray charge les données une seule fois
 
 
@@ -109,6 +112,13 @@ class FLClient(NumPyClient):
         # 1) évaluation AVANT entraînement (le signal lu par le détecteur)
         before = evaluate(self.model, X_val, y_val)
 
+        # détection : le détecteur lit le flux d'erreurs 0/1 de ce round
+        det = {"detected": False, "raw_alarms": 0, "estimation": 0.0, "width": 0}
+        if self.cfg.detection.enabled:
+            detector = load_detector(self.cfg, self.cid)
+            det = detector.update_round(before["errors"], rnd)
+            save_detector(self.cfg, self.cid, detector)
+
         # 2) entraînement local sur la tranche du round (ou tout le jeu si flux off)
         loss = train_local(
             self.model, X_train, y_train,
@@ -120,8 +130,13 @@ class FLClient(NumPyClient):
         # 3) évaluation APRÈS entraînement sur la même validation driftée
         after = evaluate(self.model, X_val, y_val)
 
+        weights = get_weights(self.model)
         metrics = {
             "cid": self.cid,
+            # Empreinte du modèle local ; le serveur la recalcule à la
+            # réception pour vérifier que les poids n'ont pas été altérés.
+            "model_hash": hash_weights(weights),
+            "client_signature": "",
             "acc_before": before["accuracy"],
             "f1_before": before["f1"],
             "acc_after": after["accuracy"],
@@ -129,11 +144,27 @@ class FLClient(NumPyClient):
             "train_loss": float(loss),
             "drift_active": int(alpha > 0),
             "drift_alpha": float(alpha),
+            "drift_detected": int(det["detected"]),
+            "detector_raw_alarms": int(det["raw_alarms"]),
+            "detector_estimation": float(det["estimation"]),
+            "detector_width": int(det["width"]),
             **stream_meta,
         }
+        # Identité niveau 2 : le serveur envoie l'adresse du contrat quand les
+        # signatures sont activées ; le client signe alors le hash de son modèle
+        # avec SA clé (le serveur ne la connaît pas).
+        if config.get("contract_address"):
+            digest = client_digest(
+                config["chain_id"], config["contract_address"], rnd,
+                client_pseudonym(self.cid, self.cfg.blockchain.client_salt),
+                metrics["model_hash"],
+            )
+            metrics["client_signature"] = sign_digest(
+                load_client_key(self.cfg, self.cid), digest
+            )
         # num_examples = taille de la tranche (et non la taille locale totale) :
         # la pondération FedAvg diffère donc des runs sans flux.
-        return get_weights(self.model), len(y_train), metrics
+        return weights, len(y_train), metrics
 
 
 def make_client_app(cfg) -> ClientApp:

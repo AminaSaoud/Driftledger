@@ -4,8 +4,8 @@ __pycache__/
 .ipynb_checkpoints/
 data_raw/
 runs/
-blockchain/node_modules/
-blockchain/artifacts/
-blockchain/cache/
 .env
 .vscode/
+# Réseau Besu généré : contient des clés privées
+blockchain/besu/network/
+blockchain/besu/.env

@@ -66,16 +66,38 @@ detection:
 # ============ STRATÉGIE SERVEUR ============
 strategy:
   on_drift: keep            # keep | exclude | downweight
-  downweight_factor: 0.2
+  # Un client est marqué quand son détecteur signale un drift, et le reste
+  # jusqu'à ce que sa performance revienne au niveau de référence.
+  # delta_e = (1 - acc_before) - e_ref, avec e_ref = erreur moyenne du modèle
+  # global sur ce client pendant les rounds sains qui précèdent la détection.
+  reference_window: 3       # rounds sains moyennés pour e_ref
+  recovery_tolerance: 0.02  # delta_e <= tolérance -> client de nouveau gardé
+  # downweight : facteur = max(min_factor, 1 - severity_slope * delta_e)
+  min_factor: 0.05
+  severity_slope: 2.0
 
 # ============ BLOCKCHAIN ============
+# Réseau Besu privé QBFT (4 validateurs) : voir blockchain/besu/.
 blockchain:
   enabled: false
+  network: besu
   rpc_url: http://127.0.0.1:8545
-  contract_info: blockchain/deployed.json   # adresse + ABI écrits par deploy.js
+  chain_id: 1337
+  contract_info: blockchain/build/DriftLedger.json   # ABI + bytecode (blockchain/compile.py)
+  env_file: blockchain/besu/.env                     # écrit par setup_network.py (non versionné)
+  private_key_env: DRIFTLEDGER_PRIVATE_KEY           # clé du serveur FL qui signe les transactions
+  # Identité niveau 2 : chaque client signe le hash de son modèle avec SA clé
+  # (client_K.key) ; le contrat vérifie la signature avec ecrecover.
+  client_signatures: true
+  client_keys_dir: blockchain/besu/network/clients   # écrit par setup_network.py (non versionné)
   client_salt: driftledger-salt
+  mode: batch               # batch (1 tx par round) | per_client (1 tx par client + clôture)
+  timeout_s: 60
 
-# ============ IPFS (optionnel) ============
+# ============ IPFS ============
+# Nœud Kubo (service « ipfs » de blockchain/besu/docker-compose.yml). Les .npz
+# des modèles locaux et globaux y sont épinglés ; leur CID va sur la chaîne.
 ipfs:
   enabled: false
   api_url: http://127.0.0.1:5001
+  timeout_s: 30
