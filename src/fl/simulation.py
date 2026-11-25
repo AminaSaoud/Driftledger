@@ -16,12 +16,16 @@ from src.fl.client import make_client_app
 from src.fl.strategy import LoggedFedAvg
 from src.metrics.logger import RunLogger
 from src.utils import make_run_dir, set_seed, timer
-
+from src.drift.detectors import reset_detectors
 
 def run_experiment(cfg, scenario_name: str):
     warnings.filterwarnings("ignore", category=FutureWarning)
     set_seed(cfg.seed)
     run_dir = make_run_dir(cfg, scenario_name)
+
+    cfg.run_dir = str(run_dir)           # lu par les clients (état des détecteurs)
+    reset_detectors(run_dir)             # repart d'un détecteur neuf
+    
     logger = RunLogger(run_dir)
 
     # Chemin absolu : les clients tournent dans des processus Ray dont le

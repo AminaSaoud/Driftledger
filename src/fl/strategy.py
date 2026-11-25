@@ -176,6 +176,11 @@ class LoggedFedAvg(FedAvg):
                 # détecteurs : vrais/faux positifs).
                 drift_active=m.get("drift_active", 0),
                 drift_alpha=m.get("drift_alpha", 0.0),
+
+                drift_detected=m.get("drift_detected", 0),
+                detector_raw_alarms=m.get("detector_raw_alarms", 0),
+                detector_estimation=m.get("detector_estimation", 0.0),
+                detector_width=m.get("detector_width", 0),
             )
             chain_records.append({
                 "client_id": client_id,
