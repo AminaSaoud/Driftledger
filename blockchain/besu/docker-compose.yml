@@ -1,0 +1,131 @@
+# Réseau Besu privé QBFT à 4 validateurs : un nœud par organisation.
+#
+# Préparation (une fois, depuis la racine du dépôt) :
+#   python blockchain/besu/setup_network.py
+# Démarrage (depuis blockchain/besu/) :
+#   docker compose up -d
+# Remise à zéro complète de la chaîne :
+#   docker compose down -v
+#
+# RPC exposés sur l'hôte : node1 -> 8545 (utilisé par le serveur FL),
+# node2..4 -> 8546..8548.
+# IPFS (Kubo) : API -> 127.0.0.1:5001, passerelle HTTP -> 127.0.0.1:8080.
+# Les modèles .npz y sont stockés ; seul leur CID va sur la chaîne.
+#
+# Chaque nœud annonce son IP fixe (BESU_P2P_HOST) : sinon Besu annonce
+# 127.0.0.1 et les autres validateurs ne peuvent pas le joindre.
+# --sync-min-peers=1 : par défaut Besu attend 5 pairs avant de se
+# synchroniser, ce qu'un réseau de 4 nœuds n'atteint jamais.
+x-besu-node: &besu-node
+  image: hyperledger/besu:26.11.2
+  restart: unless-stopped
+  command:
+    - --data-path=/opt/besu/data
+    - --genesis-file=/config/genesis.json
+    - --node-private-key-file=/config/key
+    - --rpc-http-enabled
+    - --rpc-http-host=0.0.0.0
+    - --rpc-http-api=ETH,NET,WEB3,QBFT,TXPOOL
+    - --host-allowlist=*
+    - --rpc-http-cors-origins=all
+    - --min-gas-price=0
+    - --p2p-port=30303
+    - --sync-min-peers=1
+    - --bootnodes=${BOOTNODE_ENODE:?lancez setup_network.py}
+  healthcheck:
+    test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/127.0.0.1/8545'"]
+    interval: 5s
+    timeout: 3s
+    retries: 30
+
+services:
+  node1:
+    <<: *besu-node
+    environment:
+      BESU_OPTS: "-Xmx512m"
+      BESU_P2P_HOST: 172.16.239.11
+    volumes:
+      - ./network/genesis.json:/config/genesis.json:ro
+      - ./network/node1/key:/config/key:ro
+      - node1-data:/opt/besu/data
+    ports:
+      - "8545:8545"
+    networks:
+      qbft:
+        ipv4_address: 172.16.239.11
+
+  node2:
+    <<: *besu-node
+    environment:
+      BESU_OPTS: "-Xmx512m"
+      BESU_P2P_HOST: 172.16.239.12
+    volumes:
+      - ./network/genesis.json:/config/genesis.json:ro
+      - ./network/node2/key:/config/key:ro
+      - node2-data:/opt/besu/data
+    ports:
+      - "8546:8545"
+    depends_on: [node1]
+    networks:
+      qbft:
+        ipv4_address: 172.16.239.12
+
+  node3:
+    <<: *besu-node
+    environment:
+      BESU_OPTS: "-Xmx512m"
+      BESU_P2P_HOST: 172.16.239.13
+    volumes:
+      - ./network/genesis.json:/config/genesis.json:ro
+      - ./network/node3/key:/config/key:ro
+      - node3-data:/opt/besu/data
+    ports:
+      - "8547:8545"
+    depends_on: [node1]
+    networks:
+      qbft:
+        ipv4_address: 172.16.239.13
+
+  node4:
+    <<: *besu-node
+    environment:
+      BESU_OPTS: "-Xmx512m"
+      BESU_P2P_HOST: 172.16.239.14
+    volumes:
+      - ./network/genesis.json:/config/genesis.json:ro
+      - ./network/node4/key:/config/key:ro
+      - node4-data:/opt/besu/data
+    ports:
+      - "8548:8545"
+    depends_on: [node1]
+    networks:
+      qbft:
+        ipv4_address: 172.16.239.14
+
+  ipfs:
+    image: ipfs/kubo:v0.43.2
+    restart: unless-stopped
+    environment:
+      IPFS_PROFILE: server          # pas de découverte sur le réseau local de l'hôte
+    volumes:
+      - ipfs-data:/data/ipfs
+    ports:
+      - "127.0.0.1:5001:5001"       # API (écriture) : accessible seulement depuis l'hôte
+      - "127.0.0.1:8080:8080"       # passerelle de lecture
+    networks:
+      qbft:
+        ipv4_address: 172.16.239.20
+
+volumes:
+  ipfs-data:
+  node1-data:
+  node2-data:
+  node3-data:
+  node4-data:
+
+networks:
+  qbft:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.16.239.0/24
