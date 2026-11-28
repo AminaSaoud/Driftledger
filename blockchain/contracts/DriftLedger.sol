@@ -43,6 +43,7 @@ contract DriftLedger {
     mapping(uint32 => uint8) public clientCount;
 
     event ClientRegistered(bytes32 indexed clientId, address account);
+    event ClientRevoked(bytes32 indexed clientId, address previousAccount);
     event ClientUpdate(
         uint32 indexed round,
         bytes32 indexed clientId,
@@ -82,6 +83,16 @@ contract DriftLedger {
             clientAddressOf[ids[i]] = accounts[i];
             emit ClientRegistered(ids[i], accounts[i]);
         }
+    }
+
+    /// @notice Révoque un client : son adresse est effacée, ses signatures
+    /// suivantes seront enregistrées comme invalides. Réinscription possible
+    /// avec registerClients.
+    function revokeClient(bytes32 clientId) external onlyServer {
+        address previous = clientAddressOf[clientId];
+        if (previous == address(0)) revert InvalidRecord();
+        delete clientAddressOf[clientId];
+        emit ClientRevoked(clientId, previous);
     }
 
     /// @notice Message que le client signe pour un round (lié à ce contrat et à cette chaîne).

@@ -82,6 +82,35 @@ class DriftPolicy:
             severity_slope=getattr(s, "severity_slope", 2.0),
         )
 
+    def update(self, on_drift=None, reference_window=None, recovery_tolerance=None,
+               min_factor=None, severity_slope=None) -> None:
+        """Change les réglages en cours de run (portail coordinateur).
+
+        L'état des clients (marquage, référence, historique) est CONSERVÉ : un
+        client déjà marqué le reste, seule la réaction change au round suivant.
+        """
+        if on_drift is not None:
+            if on_drift not in POLICIES:
+                raise ValueError(f"strategy.on_drift inconnu : {on_drift}")
+            self.on_drift = on_drift
+        if reference_window is not None:
+            if int(reference_window) < 1:
+                raise ValueError("reference_window doit être >= 1")
+            self.reference_window = int(reference_window)
+        if recovery_tolerance is not None:
+            self.recovery_tolerance = float(recovery_tolerance)
+        if min_factor is not None:
+            if not 0 < float(min_factor) <= 1:
+                raise ValueError("min_factor doit être dans ]0, 1]")
+            self.min_factor = float(min_factor)
+        if severity_slope is not None:
+            self.severity_slope = float(severity_slope)
+
+    def settings(self) -> dict:
+        return {"on_drift": self.on_drift, "reference_window": self.reference_window,
+                "recovery_tolerance": self.recovery_tolerance, "min_factor": self.min_factor,
+                "severity_slope": self.severity_slope}
+
     def _factor(self, delta_e: float) -> float:
         return min(1.0, max(self.min_factor, 1.0 - self.severity_slope * delta_e))
 

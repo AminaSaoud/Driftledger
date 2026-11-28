@@ -9,3 +9,9 @@ runs/
 # Réseau Besu généré : contient des clés privées
 blockchain/besu/network/
 blockchain/besu/.env
+
+# Portail web
+web/node_modules/
+web/dist/
+portal_data/
+web/*.tsbuildinfo

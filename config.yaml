@@ -76,6 +76,7 @@ strategy:
   # downweight : facteur = max(min_factor, 1 - severity_slope * delta_e)
   min_factor: 0.05
   severity_slope: 2.0
+  quorum: 1                 # participants retenus minimum, sinon le round est annulé
 
 # ============ BLOCKCHAIN ============
 # Réseau Besu privé QBFT (4 validateurs) : voir blockchain/besu/.
@@ -102,3 +103,28 @@ ipfs:
   enabled: false
   api_url: http://127.0.0.1:5001
   timeout_s: 30
+
+# ============ API / PORTAIL WEB ============
+# API FastAPI (api/) lue par le portail React (web/). Connexion par
+# signature MetaMask : l'adresse doit figurer dans roles_file.
+api:
+  runs_dir: runs
+  roles_file: blockchain/besu/network/roles.json   # écrit par setup_network.py
+  env_file: blockchain/besu/.env
+  secret_env: DRIFTLEDGER_API_SECRET               # signe les jetons de session
+  token_ttl_min: 480
+  challenge_ttl_s: 300                             # durée de validité d'un défi de connexion
+  domain: localhost:5173                           # affiché dans le message signé
+  chain_id: 1337
+  live_window_s: 30                                # run « en cours » si modifié il y a moins de N s
+  cors_origins: [http://localhost:5173, http://127.0.0.1:5173]
+  db_path: portal_data/portal.sqlite               # actions humaines : alertes, commentaires, journal d'audit
+  ipfs_gateway: http://127.0.0.1:8090              # liens vers les modèles sur IPFS
+  alert_severity: [0.05, 0.15]                     # delta_e max : <= faible, <= moyenne, au-delà élevée
+  besu_nodes:                                      # RPC des 4 validateurs (page Infrastructure)
+    - http://127.0.0.1:8545
+    - http://127.0.0.1:8546
+    - http://127.0.0.1:8547
+    - http://127.0.0.1:8548
+  control_dir: portal_data/control                 # fichiers de contrôle des runs lancés depuis le portail
+  sim_log_dir: portal_data/sim                     # journaux des simulations lancées depuis le portail

@@ -181,6 +181,11 @@ class Web3Ledger:
         return self._send_all(0, [("register_clients",
                                    self.contract.functions.registerClients(ids, accounts))])
 
+    def revoke_client(self, client_id: str) -> list:
+        """Révoque un client sur le contrat (ses signatures deviennent invalides)."""
+        return self._send_all(0, [("revoke_client",
+                                   self.contract.functions.revokeClient(to_bytes32(client_id)))])
+
     def record_round(self, rnd, records, global_hash, n_kept, global_cid="") -> list:
         """Enregistre les clients du round puis le hash (et CID) du modèle global."""
         recs = [_record_tuple(r) for r in records]

@@ -9,7 +9,7 @@
 #
 # RPC exposés sur l'hôte : node1 -> 8545 (utilisé par le serveur FL),
 # node2..4 -> 8546..8548.
-# IPFS (Kubo) : API -> 127.0.0.1:5001, passerelle HTTP -> 127.0.0.1:8080.
+# IPFS (Kubo) : API -> 127.0.0.1:5001, passerelle HTTP -> 127.0.0.1:8090.
 # Les modèles .npz y sont stockés ; seul leur CID va sur la chaîne.
 #
 # Chaque nœud annonce son IP fixe (BESU_P2P_HOST) : sinon Besu annonce
@@ -111,7 +111,7 @@ services:
       - ipfs-data:/data/ipfs
     ports:
       - "127.0.0.1:5001:5001"       # API (écriture) : accessible seulement depuis l'hôte
-      - "127.0.0.1:8080:8080"       # passerelle de lecture
+      - "127.0.0.1:8090:8080"       # passerelle de lecture (8080 souvent pris sur l hôte)
     networks:
       qbft:
         ipv4_address: 172.16.239.20

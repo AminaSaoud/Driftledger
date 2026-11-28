@@ -46,7 +46,9 @@ def main() -> int:
     if isinstance(abi, str):            # anciennes versions de solc : ABI en texte
         abi = json.loads(abi)
 
-    source_bytes = (ROOT / SOURCE).read_bytes()
+    # Fins de ligne normalisées : git (core.autocrlf) peut réécrire le .sol en
+    # CRLF sous Windows sans que le contrat change.
+    source_bytes = (ROOT / SOURCE).read_bytes().replace(b"\r\n", b"\n")
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps({
         "contractName": "DriftLedger",

@@ -45,7 +45,8 @@ def signed_rec(led, rnd, client, key, **overrides):
 
 def test_compiled_artifact_matches_source():
     info = load_contract_info("blockchain/build/DriftLedger.json")
-    src = Path("blockchain/contracts/DriftLedger.sol").read_bytes()
+    # Indépendant des fins de ligne (git core.autocrlf sous Windows).
+    src = Path("blockchain/contracts/DriftLedger.sol").read_bytes().replace(b"\r\n", b"\n")
     assert info["sourceSha256"] == hashlib.sha256(src).hexdigest(), \
         "build/ périmé : relancez python blockchain/compile.py"
 
@@ -64,11 +65,11 @@ def test_per_client_record_then_commit(new_ledger):
     assert f.lastCommittedRound().call() == 1
     assert f.globalModelCidOf(1).call() == CID
 
-    [ev] = led.contract.events.ClientUpdate().get_logs(from_block=0)
+    [ev] = led.contract.events.ClientUpdate().get_logs(from_block=led.deploy_row["block"])
     assert ev.args.round == 1 and ev.args.driftDetected is True and ev.args.decision == 1
     assert ev.args.ipfsCid == CID
     assert ev.args.signatureValid is False          # client non enregistré, pas de signature
-    [rc] = led.contract.events.RoundCommitted().get_logs(from_block=0)
+    [rc] = led.contract.events.RoundCommitted().get_logs(from_block=led.deploy_row["block"])
     assert rc.args.nClients == 1 and rc.args.nKept == 0 and rc.args.globalModelCid == CID
 
 
@@ -94,7 +95,7 @@ def test_valid_client_signature_is_accepted(new_ledger):
     assert f.recoverSigner(1, H("c0"), H("model-c0"), r[-1]).call() == client.address
     send(led, 1, ("client_update", f.recordClientUpdate(1, r)))
     assert f.signatureValidOf(1, H("c0")).call() is True
-    [ev] = led.contract.events.ClientUpdate().get_logs(from_block=0)
+    [ev] = led.contract.events.ClientUpdate().get_logs(from_block=led.deploy_row["block"])
     assert ev.args.signatureValid is True
 
 
@@ -154,3 +155,20 @@ def test_invalid_values_are_refused(new_ledger):
                    "InvalidRecord()", led.server)
     assert_reverts(f.commitRound(1, b"\x00" * 32, 0, ""), "InvalidRecord()", led.server)
     assert_reverts(f.registerClients([H("c0")], []), "InvalidRecord()", led.server)
+
+
+def test_revoked_client_signatures_become_invalid(new_ledger):
+    led = new_ledger()
+    f = led.contract.functions
+    client = Account.create()
+    send(led, 0, ("register", f.registerClients([H("c0")], [client.address])))
+    send(led, 0, ("revoke", f.revokeClient(H("c0"))))
+    assert int(f.clientAddressOf(H("c0")).call(), 16) == 0
+    [ev] = led.contract.events.ClientRevoked().get_logs(from_block=led.deploy_row["block"])
+    assert ev.args.previousAccount == client.address
+    # Même signature valide du client : enregistrée comme invalide après révocation.
+    send(led, 1, ("client_update", f.recordClientUpdate(1, signed_rec(led, 1, "c0", client.key))))
+    assert f.signatureValidOf(1, H("c0")).call() is False
+    # Révoquer un client inconnu est refusé ; seul le serveur peut révoquer.
+    assert_reverts(f.revokeClient(H("inconnu")), "InvalidRecord()", led.server)
+    assert_reverts(f.revokeClient(H("c0")), "NotServer()", Account.create().address)

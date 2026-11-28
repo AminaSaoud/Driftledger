@@ -15,8 +15,13 @@ clés privées) :
 - network/clients/addresses.json  adresses publiques des clients, que le serveur
                               enregistre dans le contrat (il ne voit jamais leurs clés)
 
+- network/roles.json          rôles du portail web (coordinateur, organisations,
+                              auditeurs) pour la connexion MetaMask
+- network/auditor/auditor.key clé du compte auditeur (à importer dans MetaMask)
+
 Les clés clients sont générées si le dossier clients/ est absent, même quand le
-réseau existe déjà (la chaîne n'est alors pas remise à zéro).
+réseau existe déjà (la chaîne n'est alors pas remise à zéro). Les rôles du
+portail sont (ré)écrits à chaque exécution.
 
 Le réseau est « free gas » : zeroBaseFee + --min-gas-price=0. Le compte du
 serveur est quand même doté dans la genèse.
@@ -53,6 +58,51 @@ def generate_client_keys(n_clients: int) -> None:
         addresses[str(k)] = acct.address
     (CLIENTS / "addresses.json").write_text(json.dumps(addresses, indent=2), encoding="utf-8")
     print(f"{n_clients} clés clients générées dans {CLIENTS}")
+
+
+def _env_values() -> dict:
+    if not ENV_FILE.exists():
+        return {}
+    out = {}
+    for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
+        if "=" in line and not line.lstrip().startswith("#"):
+            k, v = line.split("=", 1)
+            out[k.strip()] = v.strip()
+    return out
+
+
+def write_portal_roles() -> None:
+    """Rôles du portail web (connexion MetaMask) : network/roles.json.
+
+    - coordinator : l'adresse du serveur FL (même clé que celle qui signe
+      les transactions) ;
+    - organisations : les adresses des clients (addresses.json) ;
+    - auditors : un compte auditeur généré ici (network/auditor/auditor.key),
+      à importer dans MetaMask pour le portail Auditeur.
+    Ajoute aussi DRIFTLEDGER_API_SECRET (signature des sessions) au .env.
+    """
+    env = _env_values()
+    server_key = env.get("DRIFTLEDGER_PRIVATE_KEY")
+    if not server_key or not (CLIENTS / "addresses.json").exists():
+        return
+    auditor_dir = NETWORK / "auditor"
+    auditor_key = auditor_dir / "auditor.key"
+    if not auditor_key.exists():
+        auditor_dir.mkdir(parents=True, exist_ok=True)
+        acct = Account.create()
+        auditor_key.write_text("0x" + acct.key.hex().removeprefix("0x") + "\n", encoding="utf-8")
+    auditor = Account.from_key(auditor_key.read_text(encoding="utf-8").strip())
+    roles = {
+        "coordinator": Account.from_key(server_key).address,
+        "organisations": json.loads((CLIENTS / "addresses.json").read_text(encoding="utf-8")),
+        "auditors": [auditor.address],
+    }
+    (NETWORK / "roles.json").write_text(json.dumps(roles, indent=2), encoding="utf-8")
+    if "DRIFTLEDGER_API_SECRET" not in env:
+        import secrets
+        with open(ENV_FILE, "a", encoding="utf-8") as f:
+            f.write(f"DRIFTLEDGER_API_SECRET={secrets.token_hex(32)}\n")
+    print(f"Rôles du portail écrits dans {NETWORK / 'roles.json'}")
 
 
 def qbft_config(block_period: int, server_address: str) -> dict:
@@ -96,6 +146,7 @@ def main() -> int:
     if NETWORK.exists() and not args.force:
         if not (CLIENTS / "addresses.json").exists():
             generate_client_keys(args.n_clients)
+        write_portal_roles()
         print(f"{NETWORK} existe déjà (utilisez --force pour régénérer).")
         return 0
     shutil.rmtree(NETWORK, ignore_errors=True)
@@ -143,6 +194,7 @@ def main() -> int:
         f"DRIFTLEDGER_PRIVATE_KEY=0x{server.key.hex().removeprefix('0x')}\n",
         encoding="utf-8",
     )
+    write_portal_roles()
     print(f"Réseau QBFT généré : {N_VALIDATORS} validateurs, chainId {CHAIN_ID}, "
           f"bloc toutes les {args.block_period} s")
     print(f"Compte serveur FL : {server.address}")

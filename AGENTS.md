@@ -36,13 +36,19 @@ blockchain audit trail on a private Hyperledger Besu network. Early-stage: many 
      `blockchain/besu/.env` (`BOOTNODE_ENODE`, `DRIFTLEDGER_PRIVATE_KEY`).
      All gitignored: they hold private keys. Rerunning without `--force` only
      creates missing client keys and does not reset the chain.
+     It also (re)writes `network/roles.json` (portal roles: coordinator =
+     FL server address, organisations = addresses.json, auditors = generated
+     `network/auditor/auditor.key`) and adds `DRIFTLEDGER_API_SECRET` to `.env`.
   2. `cd blockchain/besu; docker compose up -d` (RPC: node1 on 8545, node2-4
-     on 8546-8548; IPFS Kubo API on 127.0.0.1:5001, gateway 127.0.0.1:8080).
+     on 8546-8548; IPFS Kubo API on 127.0.0.1:5001, gateway 127.0.0.1:8090 because
+     8080 is taken by another app on this machine).
      `docker compose down -v` wipes the chain AND the IPFS store.
 - Contract compile: `python blockchain/compile.py` runs `ethereum/solc:0.8.24`
   in Docker (EVM `paris`, optimizer 200) and writes the VERSIONED
   `blockchain/build/DriftLedger.json` (ABI + bytecode + `sourceSha256`). Rerun
   it after editing the `.sol`; `tests/test_contract.py` fails if build/ is stale.
+  The hash normalises CRLF to LF: `core.autocrlf=true` rewrites the `.sol` on
+  checkout without changing the contract.
 - Contract tests are Python (`tests/test_contract.py`), like the ledger
   integration tests; both use the `besu` / `new_ledger` fixtures in
   `tests/conftest.py` and are skipped when Besu is not reachable or the key is
@@ -51,6 +57,27 @@ blockchain audit trail on a private Hyperledger Besu network. Early-stage: many 
   client signatures with `blockchain.client_signatures: true` (default true,
   only active when the chain is on); IPFS with `ipfs.enabled: true` (default
   false, independent of the chain). `tests/test_ipfs.py` skips without Kubo.
+- Web portal (React, replaces the old Streamlit `dashboard/`, now deleted):
+  API `.venv/Scripts/python.exe -m uvicorn api.main:app --port 8001` (port 8000
+  is taken by another app on this machine) and `npm --prefix web run dev`
+  (Vite on 5173, proxies `/api` to `DRIFTLEDGER_API_URL`, default
+  http://127.0.0.1:8001). `.claude/launch.json` has both (`api`, `web`).
+  Type-check/build: `npm --prefix web run build`. Node is used ONLY for web/.
+- After a Docker restart the containers stay `Exited`: rerun `docker compose up -d`;
+  volumes keep the chain and IPFS, so old runs' contracts are still verifiable.
+  QBFT logs "Invalid block header: timestamp" for a few seconds while it resyncs.
+- web3 reading BLOCK HEADERS from Besu (timestamps) needs
+  `ExtraDataToPOAMiddleware` injected at layer 0 (QBFT extraData > 32 bytes);
+  `src/chain/verifier.py` does it. Contract calls and receipts do not need it.
+- Besu caps `eth_getLogs` at 5000 blocks (`-32005 ... maximum RPC range
+  limit`). Never query logs from block 0: use `get_logs_chunked` (4000-block
+  slices, `src/chain/verifier.py`) from the contract's deploy block; tests use
+  `from_block=led.deploy_row["block"]`.
+- Flower simulation starts one Ray worker per client, each loading torch. With
+  little free RAM (other Docker stacks running on this machine) workers die with
+  `WinError 1450`; every client then fails and the round is cancelled by the
+  quorum rule ("quorum non atteint (0/1)"). That is an environment problem, not
+  a code bug: free memory and relaunch.
 - Besu 26.x quirks handled in our files: `operator generate-blockchain-config`
   writes everything then may still print "Output directory already exists"
   (setup checks the files, not the exit code); each node must advertise its
@@ -220,11 +247,139 @@ blockchain audit trail on a private Hyperledger Besu network. Early-stage: many 
   gas. Enabling chain/IPFS/signatures does not change FL results (identical
   CSV to the run without them). Without IPFS and signatures: ≈ 221k / 331k gas.
 
+## Web portal (`api/` + `web/`)
+
+- Spec: three portals in ONE React app (Organisation, Coordinateur, Auditeur),
+  menus by role (`web/src/components/Layout.tsx` `NAV`). Built so far: phase 1
+  = MetaMask login, org *Tableau de bord* + *Santé du modèle*, coordinator
+  *Vue d'ensemble*, auditor overview (model versions from CSV); phase 2 = org
+  *Alertes* (+ detail `/org/alertes/:id`) and *Ma participation*, plus the
+  coordinator's alerts/qualifications and audit-log cards; phase 3 = org
+  *Registre des modèles* (deployed version, verify, download, deploy/rollback),
+  auditor *Registre*, *Traçabilité*, *Vérification*, *Rapports* (CSV + print to
+  PDF), coordinator *Infrastructure*; phase 4 = coordinator *Rounds*,
+  *Décisions*, *Politique de réaction*, *Versions et publication*,
+  *Organisations*, *Centre de simulation*. Every other menu
+  entry renders `Placeholder` with its planned content and phase number
+  (`web/src/pages/Placeholder.tsx` `PLANNED`); not implemented.
+- Login = Sign-In-with-Ethereum style (`api/security.py`): `GET
+  /api/auth/challenge?address=` issues a single-use, expiring message;
+  MetaMask `personal_sign` (EIP-191); `POST /api/auth/verify` recovers the
+  signer, maps it via `api.roles_file` to coordinator / organisation K /
+  auditor (unknown address -> 401), returns an HS256 JWT implemented in-house
+  (no PyJWT dependency; secret from env `api.secret_env`). Private keys never
+  reach the portal or API.
+- Role filtering is done in the API, never only in React: organisation routes
+  use the org from the token, `/api/coord/*` needs coordinator. Organisations
+  must NEVER receive simulation ground truth (`drift_active`, `drift_alpha`;
+  `api/data.py` `ORG_COLUMNS` is a whitelist) nor other orgs' rows.
+- Data is read on demand from `runs/<run>/` CSVs (`api/data.py`); default run
+  = most recently modified. `influence` = `agg_weight` / round sum. A run is
+  `live` if not finished and its CSVs changed in the last `api.live_window_s`.
+  `/api/events?token=` (SSE; EventSource cannot send headers) emits `round`
+  when `rounds_done` changes; the React `RunProvider` bumps `tick` and pages
+  refetch. Verified live: 15-round run updated the coordinator page without
+  reload. Run names are confined to `runs/` (`..` -> 404).
+- MetaMask is not available in the in-app browser; to view portals there, get
+  a token by signing the challenge in Python with the test keys and set
+  `localStorage["driftledger.session"]` = `{token,address,role,org}`.
+
+- Phase 2 storage: SQLite via stdlib `sqlite3` (`api/db.py`, file
+  `api.db_path` = `portal_data/portal.sqlite`, gitignored). It stores ONLY
+  human actions: `alert_state` (acknowledge, cause, manual resolution),
+  `alert_comment`, `audit_log` (every mutation: actor address, role, org,
+  action, target, reason). Alerts themselves are recomputed from the CSVs on
+  each request (`api/alerts.py`), id `"<run>:<org>:<start_round>"`.
+- Alert = episode: starts at `drift_detected`, lasts while `flagged`, is
+  auto-resolved at the first unflagged round (delta_e back under tolerance). A
+  detection with no measurable degradation is an alert already resolved
+  (`no_degradation`). Status precedence: resolved (manual or auto) >
+  qualified > acknowledged > open. Severity from max delta_e vs
+  `api.alert_severity`. Causes are a fixed list (`CAUSES`); qualification is
+  informative only and never changes aggregation. Org status "Alerte de drift"
+  follows `flagged`, not a bare detection.
+- Org alert routes resolve the alert among the CALLER's org alerts, so another
+  org's id gives 404. Coordinator: `/api/coord/alerts`, `/api/coord/audit`
+  (read-only). Auditors get no alert access.
+- `/api/org/contributions` adds `tx_hash`/`block` per round from
+  `chain_overhead.csv`: batch = the round's `record_round` tx for everyone;
+  per_client = the n-th `client_update` of the round for the n-th client in
+  id order (the order `aggregate_fit` writes). IPFS links use `api.ipfs_gateway`.
+
+- Phase 3 (`src/chain/verifier.py`, `api/chain.py`): `RunVerifier(run_dir,
+  contract_info, ipfs)` reads the run's contract (address from `chain.json`)
+  and trusts ONLY the chain for hashes: `ledger()` = ClientUpdate /
+  RoundCommitted / ClientRegistered events (+ block timestamps), `trace(r)`,
+  `verify_global/verify_local` (file from `models/` or IPFS by on-chain CID,
+  then contract `verifyGlobal/verifyLocal`), `tamper_demo` (nextafter on one
+  weight of an in-memory copy), `verify_all` (compares files to event hashes in
+  one read: ~1 s local, ~2 s IPFS for 150 models; per-model contract calls
+  took ~15 s). Raises `ChainUnavailable` (no chain.json, node down, or contract
+  missing after `docker compose down -v`) -> API 503 with the reason.
+- API phase 3 routes: `/api/chain/status`, `/api/ledger`, `/api/trace?round=`,
+  `POST /api/verify` and `/api/verify/tamper` (organisations: global model or
+  THEIR org only -> 403 otherwise), `POST /api/verify/all` and
+  `/api/reports/ledger.csv` and `/api/overhead` (auditor/coordinator),
+  `/api/models/{round}/file`, `GET/POST /api/org/deployment` (verifies the file
+  against the chain first; falsified -> 409 + audit entry; NULL `verified` when
+  no chain), `/api/coord/infrastructure` (`api.besu_nodes` RPCs, IPFS, overhead).
+  Verifications, deployments and CSV exports are written to `audit_log`.
+  `create_app(settings, verifier_factory=...)` lets tests inject a fake verifier.
+- The React `RunProvider` retries `/api/runs` every 3 s on failure; without it
+  a page opened while the API restarts stayed on "Chargement…" forever.
+
+- Phase 4 control channel (`src/fl/control.py`): the portal writes a JSON
+  control file; `LoggedFedAvg` re-reads it each round. Its path is
+  `cfg.control_file`, saved in `config_used.yaml`, so the API finds it for any
+  run it launched (`api/control.py`). No control file (runs started with
+  `run_single.py`) = original behaviour; such runs and finished runs are
+  read-only in the portal (API 409). Writes are atomic (temp file + replace,
+  retried on Windows locks).
+- Control keys: `mode` auto|manuel + `open_until` (manual: `configure_fit`
+  blocks until the round is opened), `stop` (remaining rounds return no
+  clients -> cancelled), `quorum` (fewer kept updates -> all excluded, global
+  model unchanged, round `annule`; default `strategy.quorum: 1`), `policy`
+  (`DriftPolicy.update`, client state kept, effective next round),
+  `overrides` {org: decision, factor, scope next|until_revoked, from_round,
+  reason}, `suspended`, `revoked` (revoked orgs are also removed on chain via
+  `revokeClient` once; reactivation re-registers them).
+- Decision order in `aggregate_fit`: policy -> coordinator status/override ->
+  integrity (hash, signature). Integrity exclusions can NEVER be overridden.
+  CSV adds `decision_source` (politique|forçage|statut|intégrité|quorum) and
+  `decision_reason`; `metrics_global.csv` adds `round_status`/`round_reason`.
+  `runs/<run>/round_state.json` holds the state machine (planifie -> collecte
+  -> agregation -> publication -> termine | annule) with timestamps;
+  `_evaluate_global` sets the final state (it runs right after aggregate_fit).
+- Contract adds `revokeClient` + `ClientRevoked` (recompiled); runs deployed
+  before that have no revocation (the server logs and continues).
+- Phase 4 API (coordinator only): `/api/coord/rounds` (+ `/open`, `/mode`,
+  `/quorum`, `/stop`), `/api/coord/decisions` (+ `/override`,
+  `/override/{org}/cancel`), `GET/PUT /api/coord/policy`,
+  `/api/coord/versions/{round}/publish|withdraw|annotate`,
+  `/api/coord/organisations` (+ `/{org}/status`),
+  `/api/coord/simulation` (+ `/start`, `/stop`). Every mutation needs a reason
+  (except publish/annotate notes) and goes to `audit_log`. Org status
+  (active|suspended|revoked, DB table `org_status`) is consortium-wide and is
+  pushed into every live controllable run; a revoked org cannot log in and its
+  open sessions get 401. Withdrawn versions cannot be deployed (409); the org
+  registry's "dernière version" is the latest PUBLISHED one if any.
+  `SimulationManager` runs `experiments/run_controlled.py` as a subprocess
+  (one at a time, logs in `portal_data/sim/`, control in
+  `portal_data/control/`), stop = control `stop` then terminate after 60 s.
+  `create_app(..., simulation_manager=...)` lets tests inject a fake.
+- A full portal-driven run (manual mode, override, suspend, revoke, policy
+  change) was NOT completed end to end: the machine ran out of RAM (Ray
+  workers died). The pieces are covered by `tests/test_control.py` (server side)
+  and `tests/test_api.py` (API side).
+
 ## Current gaps (do not infer behavior from filenames)
 
-- 0-byte placeholders: `src/chain/verifier.py`,
-  `src/drift/drift_metrics.py`, `src/metrics/analysis.py`, all of
-  `dashboard/`, `experiments/run_all.py`, and `README.md`.
+- 0-byte placeholders: `src/drift/drift_metrics.py`, `src/metrics/analysis.py`,
+  `experiments/run_all.py`, and `README.md`.
+- Portal phases 5-6 (agent connector, automation, prediction, settings) are not
+  built. Round deadline / "close now" are not implemented: in simulation all
+  clients answer in < 1 s; they need remote agents (phase 5). Org "deployment" is only recorded in the portal DB:
+  no agent applies it yet.
   `src/fl/simulation.py` is the only working orchestration.
 - Only ADWIN is
   implemented in `src/drift/detectors.py` (`page_hinkley` / `threshold` raise).
