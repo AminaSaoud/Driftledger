@@ -6,6 +6,14 @@ DriftLedger is a research project that trains a classification model across seve
 
 > **Status:** research prototype, simulated on a single machine. Not intended for production or clinical use.
 
+## Authors
+
+- Zakaria Rebbah
+- Amina Saoud
+- Souhaib Sellab
+
+**Supervisor:** Prof. Mohamed Hanine
+
 ## Features
 
 - **Federated learning** with Flower and PyTorch (MLP, FedAvg), IID or Dirichlet partitioning.
